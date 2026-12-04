@@ -811,7 +811,7 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
       <details class="visit-days" id="visitDays">
         <summary>場所別の訪問日</summary>
         <label for="visitPlace">場所</label>
-        <select id="visitPlace" disabled><option value="work">職場</option></select>
+        <select id="visitPlace"><option value="work">職場</option></select>
         <p id="visitDaysStatus" role="status">タイムラインJSONを読み込んでください。</p>
         <ul id="visitDaysList" aria-label="訪問日一覧"></ul>
       </details>
@@ -1456,6 +1456,9 @@ TH_IDS.forEach(id => $(id).addEventListener('change', () => store.set('tlv.th', 
 $('xlBtn').addEventListener('click', () => exportExcel().catch(err => { console.error(err); setStatus('Excel出力に失敗しました: ' + err.message, 'err'); $('xlBtn').disabled = false; }));
 
 /* ================= 場所別の訪問日 ================= */
+const SHARED_VISIT_PLACES = new Map([
+  ['shared:nec-headquarters', { name: 'NEC本社', ll: [35.6494, 139.74809], radiusKm: 0.1 }],
+]);
 function updateVisitWorkLabel() {
   const name = $('workName').value.trim();
   $('visitPlace').options[0].textContent = BASE.work && name ? `職場（${name}）` : '職場';
@@ -1464,6 +1467,7 @@ function refreshVisitPlaces() {
   const select = $('visitPlace'), selected = select.value;
   select.replaceChildren(new Option('職場', 'work'));
   updateVisitWorkLabel();
+  for (const [key, place] of SHARED_VISIT_PLACES) select.add(new Option(place.name, key));
   const names = S.places.map(p => nameOf(p.v));
   const counts = new Map();
   for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
@@ -1474,7 +1478,6 @@ function refreshVisitPlaces() {
   });
   select.value = selected;
   if (select.selectedIndex < 0) select.value = 'work';
-  select.disabled = !S.data;
   renderVisitDays();
 }
 function renderVisitDays() {
@@ -1482,6 +1485,7 @@ function renderVisitDays() {
   const selected = $('visitPlace').value;
   list.replaceChildren();
   if (!S.data) return;
+  const sharedPlace = SHARED_VISIT_PLACES.get(selected);
   let visits;
   if (selected === 'work') {
     if (!BASE.work) {
@@ -1494,11 +1498,14 @@ function renderVisitDays() {
       return;
     }
     visits = S.data.visits.filter(v => haversine(BASE.work, v.ll) <= radius);
+  } else if (sharedPlace) {
+    visits = S.data.visits.filter(v => haversine(sharedPlace.ll, v.ll) <= sharedPlace.radiusKm);
   } else {
     visits = S.places.find(p => 'place:' + p.key === selected)?.visits || [];
   }
   const days = [...new Set(visits.map(v => v.st.key))].sort();
-  status.textContent = days.length ? `全期間で ${days.length} 日` : 'この場所への訪問日はありません。';
+  const count = days.length ? `全期間で ${days.length} 日` : 'この場所への訪問日はありません。';
+  status.textContent = sharedPlace ? `${count}（中心から半径${Math.round(sharedPlace.radiusKm * 1000)}m）` : count;
   const items = days.map(day => {
     const li = document.createElement('li');
     const button = document.createElement('button');
@@ -1513,6 +1520,7 @@ function renderVisitDays() {
 }
 $('visitPlace').addEventListener('change', renderVisitDays);
 $('thWork').addEventListener('input', renderVisitDays);
+refreshVisitPlaces();
 
 /* ================= Excel出力（ExcelJS・ブラウザ内で生成） ================= */
 const xlDate = t => new Date(t.ms + (t.off != null ? t.off : -new Date(t.ms).getTimezoneOffset()) * 60000); // 現地の壁時計時刻をUTCとして持つ

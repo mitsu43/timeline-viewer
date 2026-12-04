@@ -746,6 +746,13 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
 .xl .th input{font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:7px;width:64px;text-align:right}
 .xl .hint{font-size:11.5px;color:var(--sub);line-height:1.5;margin-top:6px}
 #xlBtn{margin-top:8px;width:100%}
+.visit-days{border-top:1px solid var(--line);padding-top:8px;font-size:13px}
+.visit-days summary{cursor:pointer;font-weight:600}
+.visit-days label{display:block;margin-top:8px}
+#visitPlace{display:block;width:100%;margin-top:4px}
+#visitDaysStatus{margin:8px 0 4px;color:var(--sub)}
+#visitDaysList{margin:0;padding:0;list-style:none;max-height:9rem;overflow:auto}
+#visitDaysList .btn{margin:2px 0;padding:3px 8px;font-size:inherit}
 #map.picking{cursor:crosshair}
 .base-pin{font-size:22px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
 @media (max-width:760px){
@@ -801,6 +808,13 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
         <label><input type="checkbox" id="cAct" checked>移動ルート</label>
         <label><input type="checkbox" id="cTrail">GPS軌跡</label>
       </div>
+      <details class="visit-days" id="visitDays">
+        <summary>場所別の訪問日</summary>
+        <label for="visitPlace">場所</label>
+        <select id="visitPlace" disabled><option value="work">職場</option></select>
+        <p id="visitDaysStatus" role="status">タイムラインJSONを読み込んでください。</p>
+        <ul id="visitDaysList" aria-label="訪問日一覧"></ul>
+      </details>
       <details class="xl" id="xl">
         <summary>Excel出力（自宅・職場の設定）</summary>
         <div class="grid">
@@ -1158,6 +1172,7 @@ function popActions(v) {
   const ll = `${v.ll[0]},${v.ll[1]}`;
   return `<div class="acts"><button class="btn" data-rename="${esc(placeKey(v))}">名前を付ける</button>
     <button class="btn" data-setbase="home" data-ll="${ll}">ここを自宅に</button><button class="btn" data-setbase="work" data-ll="${ll}">ここを職場に</button>
+    <button class="btn" data-visit-days="${esc(placeKey(v))}">この場所の訪問日</button>
     <a href="${esc(gmapLink(v))}" target="_blank" rel="noopener noreferrer">Googleマップで店名を確認 ↗</a></div>
     <div class="m">※リンクを開いた場合のみ、その地点がGoogleに送られます</div>`;
 }
@@ -1293,6 +1308,16 @@ $('cAct').addEventListener('change', e => { show.act = e.target.checked; render(
 $('cTrail').addEventListener('change', e => { show.trail = e.target.checked; render(false); });
 $('list').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) openEntry(li.dataset.id); });
 document.addEventListener('click', e => {
+  const target = e.target.closest('[data-visit-days]');
+  if (target) {
+    $('visitPlace').value = 'place:' + target.dataset.visitDays;
+    renderVisitDays();
+    map.closePopup();
+    $('visitDays').open = true;
+    $('visitPlace').focus();
+    $('visitPlace').scrollIntoView({ block: 'nearest' });
+    return;
+  }
   const sb = e.target.closest('[data-setbase]');
   if (sb) { const [la, ln] = sb.dataset.ll.split(',').map(Number); setBase(sb.dataset.setbase, [la, ln], true); map.closePopup(); $('xl').open = true; return; }
   const g = e.target.closest('[data-goto]'); if (g) { e.preventDefault(); setDay(g.dataset.goto); return; }
@@ -1308,7 +1333,7 @@ document.addEventListener('click', e => {
       const name = inp.value.trim();
       if (name) S.names[k] = name; else delete S.names[k];
       store.set('tlv.names', S.names);
-      map.closePopup(); render(false);
+      map.closePopup(); render(false); refreshVisitPlaces();
     });
     acts.replaceWith(f); inp.focus();
     return;
@@ -1389,6 +1414,7 @@ function setBase(kind, ll, setName) {
   $(kind + 'LL').value = ll ? `${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}` : '';
   if (ll && setName && !$(kind + 'Name').dataset.user) { const r = muniOf(ll[0], ll[1]); $(kind + 'Name').value = r ? r.name : ''; }
   drawBases(); updateXlBtn();
+  if (kind === 'work') refreshVisitPlaces();
 }
 function updateXlBtn() { $('xlBtn').disabled = !(S.data && BASE.home); $('xlBtn').title = BASE.home ? '' : '自宅の位置を指定してください'; }
 function topBase(sem) {
@@ -1403,7 +1429,10 @@ function initBases() {
   setBase('work', topBase('WORK'), true);
 }
 for (const k of ['home', 'work']) {
-  $(k + 'Name').addEventListener('input', e => { e.target.dataset.user = '1'; drawBases(); });
+  $(k + 'Name').addEventListener('input', e => {
+    e.target.dataset.user = '1'; drawBases();
+    if (k === 'work') updateVisitWorkLabel();
+  });
   $(k + 'LL').addEventListener('change', e => {
     const v = e.target.value.trim();
     if (!v) { setBase(k, null); return; }
@@ -1425,6 +1454,65 @@ const TH_IDS = ['thHome', 'thWork', 'thHomeNear', 'thWorkNear', 'thFar'];
 { const saved = store.get('tlv.th', null); if (saved) TH_IDS.forEach(id => { if (saved[id] != null) $(id).value = saved[id]; }); }
 TH_IDS.forEach(id => $(id).addEventListener('change', () => store.set('tlv.th', Object.fromEntries(TH_IDS.map(i => [i, Number($(i).value)])))));
 $('xlBtn').addEventListener('click', () => exportExcel().catch(err => { console.error(err); setStatus('Excel出力に失敗しました: ' + err.message, 'err'); $('xlBtn').disabled = false; }));
+
+/* ================= 場所別の訪問日 ================= */
+function updateVisitWorkLabel() {
+  const name = $('workName').value.trim();
+  $('visitPlace').options[0].textContent = BASE.work && name ? `職場（${name}）` : '職場';
+}
+function refreshVisitPlaces() {
+  const select = $('visitPlace'), selected = select.value;
+  select.replaceChildren(new Option('職場', 'work'));
+  updateVisitWorkLabel();
+  const names = S.places.map(p => nameOf(p.v));
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+  S.places.forEach((p, i) => {
+    const name = names[i];
+    const label = counts.get(name) > 1 ? `${name}（${p.ll[0].toFixed(5)}, ${p.ll[1].toFixed(5)}）` : name;
+    select.add(new Option(label, 'place:' + p.key));
+  });
+  select.value = selected;
+  if (select.selectedIndex < 0) select.value = 'work';
+  select.disabled = !S.data;
+  renderVisitDays();
+}
+function renderVisitDays() {
+  const list = $('visitDaysList'), status = $('visitDaysStatus');
+  const selected = $('visitPlace').value;
+  list.replaceChildren();
+  if (!S.data) return;
+  let visits;
+  if (selected === 'work') {
+    if (!BASE.work) {
+      status.textContent = '職場の位置を設定するか、一覧から滞在地点を選んでください。';
+      return;
+    }
+    const radius = $('thWork').valueAsNumber;
+    if (!Number.isFinite(radius) || radius < 0) {
+      status.textContent = '「職場とみなす範囲（km）」に0以上の数値を入力してください。';
+      return;
+    }
+    visits = S.data.visits.filter(v => haversine(BASE.work, v.ll) <= radius);
+  } else {
+    visits = S.places.find(p => 'place:' + p.key === selected)?.visits || [];
+  }
+  const days = [...new Set(visits.map(v => v.st.key))].sort();
+  status.textContent = days.length ? `全期間で ${days.length} 日` : 'この場所への訪問日はありません。';
+  const items = days.map(day => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.dataset.goto = day;
+    button.textContent = `${day}（${wd(day)}）`;
+    li.append(button);
+    return li;
+  });
+  list.replaceChildren(...items);
+}
+$('visitPlace').addEventListener('change', renderVisitDays);
+$('thWork').addEventListener('input', renderVisitDays);
 
 /* ================= Excel出力（ExcelJS・ブラウザ内で生成） ================= */
 const xlDate = t => new Date(t.ms + (t.off != null ? t.off : -new Date(t.ms).getTimezoneOffset()) * 60000); // 現地の壁時計時刻をUTCとして持つ

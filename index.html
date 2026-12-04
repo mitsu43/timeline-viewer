@@ -2,8 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<!-- 通信制限: fetch/XHR/WebSocket 等は一切禁止（connect-src 'none'）。ライブラリは埋め込み済みで、外部へ出るのは地図タイル画像の取得のみ -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https://cyberjapandata.gsi.go.jp https://tile.openstreetmap.org; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<!-- 地図タイルの取得と、明示的な操作によるGitHubへの場所設定の同期を許可 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=' 'sha256-fknaaFiOJQ27i7oZDSyqirN4fMAoS9odiy+AXE33Qsk=' 'sha256-cZvzHz1xLIWKmQrMr0FuV9VcASi1iC7ZSrXeQHGCIDc='; style-src 'unsafe-inline'; img-src data: blob: https://cyberjapandata.gsi.go.jp https://tile.openstreetmap.org; connect-src https://api.github.com; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>タイムラインビューア</title>
 <style>
@@ -753,6 +753,11 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
 #visitDaysStatus{margin:8px 0 4px;color:var(--sub)}
 #visitDaysList{margin:0;padding:0;list-style:none;max-height:9rem;overflow:auto}
 #visitDaysList .btn{margin:2px 0;padding:3px 8px;font-size:inherit}
+.private-places{margin-top:8px}
+.private-places form{display:grid;gap:6px;margin-top:8px}
+.private-places [hidden]{display:none}
+.private-places form input{width:100%;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.private-places p{margin:6px 0;color:var(--sub)}
 #map.picking{cursor:crosshair}
 .base-pin{font-size:22px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
 @media (max-width:760px){
@@ -772,7 +777,7 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
   #list li{padding:10px 14px;scroll-margin-top:calc(55vh + 8px)}
   .pop .acts .btn{padding:4px 8px}
   .pop .m{font-size:11px}
-  select,input[type=date],.xl .grid input[type=text],.xl .th input,.pop form.rn input{font-size:16px}
+  select,input[type=date],.xl .grid input[type=text],.xl .th input,.pop form.rn input,.private-places form input{font-size:16px}
   .btn{padding:8px 12px}
   .xl .th{grid-template-columns:1fr 84px}
   .xl .th input{width:84px}
@@ -789,7 +794,7 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
     <!-- accept は付けない（Androidのファイル選択でJSONが選べなくなる機種があるため） -->
     <input type="file" id="file">
   </label>
-  <div class="privacy">読み込んだJSONと作ったExcelは、この端末のブラウザ内だけで処理され、外部には送信されません。地図の背景画像を使う場合だけ、表示中の地図範囲が画像の配信元（国土地理院など）に伝わります。</div>
+  <div class="privacy">タイムラインJSONとExcelはブラウザ内で処理します。地図の背景画像を使うと表示範囲が画像の配信元に伝わります。個人の場所を同期すると、場所の設定が非公開のGitHubリポジトリに保存されます。</div>
 </header>
 <main>
   <aside>
@@ -814,6 +819,29 @@ details.xl summary{cursor:pointer;font-weight:600;font-size:13px}
         <select id="visitPlace"><option value="work">職場</option></select>
         <p id="visitDaysStatus" role="status">タイムラインJSONを読み込んでください。</p>
         <ul id="visitDaysList" aria-label="訪問日一覧"></ul>
+        <details class="private-places" id="privatePlaces">
+          <summary>個人の場所をGitHubと同期</summary>
+          <form id="privateConnect">
+            <label for="privateToken">GitHubのFine-grainedトークン</label>
+            <input id="privateToken" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+            <p>保存先は <code>mitsu43/timeline-viewer-places</code> です。トークンはページを開いている間だけ使います。<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHubでトークンを作成</a></p>
+            <button class="btn" type="submit" id="privateConnectBtn">接続して場所を読み込む</button>
+          </form>
+          <div class="row" id="privateActions" hidden>
+            <button class="btn" type="button" id="privateReload">GitHubから再読み込み</button>
+            <button class="btn" type="button" id="privateDisconnect">接続を解除</button>
+          </div>
+          <form id="privatePlaceForm" hidden>
+            <label for="privatePlaceName">場所の名前</label>
+            <input id="privatePlaceName" type="text" maxlength="60" placeholder="例：実家" required>
+            <label for="privatePlaceLL">緯度, 経度</label>
+            <input id="privatePlaceLL" type="text" placeholder="例：35.6812, 139.7671" required>
+            <label for="privatePlaceRadius">判定半径（m）</label>
+            <input id="privatePlaceRadius" type="number" inputmode="numeric" min="1" max="10000" step="1" value="100" required>
+            <button class="btn primary" type="submit" id="privateSaveBtn">個人の場所をGitHubに保存</button>
+          </form>
+          <p id="privateStatus" role="status"></p>
+        </details>
       </details>
       <details class="xl" id="xl">
         <summary>Excel出力（自宅・職場の設定）</summary>
@@ -1173,6 +1201,7 @@ function popActions(v) {
   return `<div class="acts"><button class="btn" data-rename="${esc(placeKey(v))}">名前を付ける</button>
     <button class="btn" data-setbase="home" data-ll="${ll}">ここを自宅に</button><button class="btn" data-setbase="work" data-ll="${ll}">ここを職場に</button>
     <button class="btn" data-visit-days="${esc(placeKey(v))}">この場所の訪問日</button>
+    <button class="btn" data-private-place="${esc(placeKey(v))}" data-ll="${ll}">個人の場所に追加</button>
     <a href="${esc(gmapLink(v))}" target="_blank" rel="noopener noreferrer">Googleマップで店名を確認 ↗</a></div>
     <div class="m">※リンクを開いた場合のみ、その地点がGoogleに送られます</div>`;
 }
@@ -1459,6 +1488,7 @@ $('xlBtn').addEventListener('click', () => exportExcel().catch(err => { console.
 const SHARED_VISIT_PLACES = new Map([
   ['shared:nec-headquarters', { name: 'NEC本社', ll: [35.6494, 139.74809], radiusKm: 0.1 }],
 ]);
+let personalVisitPlaces = [];
 function updateVisitWorkLabel() {
   const name = $('workName').value.trim();
   $('visitPlace').options[0].textContent = BASE.work && name ? `職場（${name}）` : '職場';
@@ -1468,6 +1498,12 @@ function refreshVisitPlaces() {
   select.replaceChildren(new Option('職場', 'work'));
   updateVisitWorkLabel();
   for (const [key, place] of SHARED_VISIT_PLACES) select.add(new Option(place.name, key));
+  if (personalVisitPlaces.length) {
+    const personal = document.createElement('optgroup');
+    personal.label = '個人の場所（GitHub）';
+    for (const place of personalVisitPlaces) personal.append(new Option(place.name, 'personal:' + place.id));
+    select.append(personal);
+  }
   const names = S.places.map(p => nameOf(p.v));
   const counts = new Map();
   for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
@@ -1485,7 +1521,7 @@ function renderVisitDays() {
   const selected = $('visitPlace').value;
   list.replaceChildren();
   if (!S.data) return;
-  const sharedPlace = SHARED_VISIT_PLACES.get(selected);
+  const area = SHARED_VISIT_PLACES.get(selected) || personalVisitPlaces.find(place => 'personal:' + place.id === selected);
   let visits;
   if (selected === 'work') {
     if (!BASE.work) {
@@ -1498,14 +1534,14 @@ function renderVisitDays() {
       return;
     }
     visits = S.data.visits.filter(v => haversine(BASE.work, v.ll) <= radius);
-  } else if (sharedPlace) {
-    visits = S.data.visits.filter(v => haversine(sharedPlace.ll, v.ll) <= sharedPlace.radiusKm);
+  } else if (area) {
+    visits = S.data.visits.filter(v => haversine(area.ll, v.ll) <= area.radiusKm);
   } else {
     visits = S.places.find(p => 'place:' + p.key === selected)?.visits || [];
   }
   const days = [...new Set(visits.map(v => v.st.key))].sort();
   const count = days.length ? `全期間で ${days.length} 日` : 'この場所への訪問日はありません。';
-  status.textContent = sharedPlace ? `${count}（中心から半径${Math.round(sharedPlace.radiusKm * 1000)}m）` : count;
+  status.textContent = area ? `${count}（中心から半径${Math.round(area.radiusKm * 1000)}m）` : count;
   const items = days.map(day => {
     const li = document.createElement('li');
     const button = document.createElement('button');
@@ -1521,6 +1557,164 @@ function renderVisitDays() {
 $('visitPlace').addEventListener('change', renderVisitDays);
 $('thWork').addEventListener('input', renderVisitDays);
 refreshVisitPlaces();
+
+/* ================= 個人の場所のGitHub同期 ================= */
+const PRIVATE_PLACES_REPO = 'mitsu43/timeline-viewer-places';
+const PRIVATE_PLACES_API = `https://api.github.com/repos/${PRIVATE_PLACES_REPO}`;
+const PRIVATE_PLACES_FILE = '/contents/places.json';
+function validPersonalPlace(place) {
+  return place && typeof place.id === 'string' && /^[a-f0-9-]{36}$/.test(place.id) &&
+    typeof place.name === 'string' && place.name.trim() && place.name.length <= 60 &&
+    Array.isArray(place.ll) && place.ll.length === 2 && place.ll.every(Number.isFinite) &&
+    Math.abs(place.ll[0]) <= 90 && Math.abs(place.ll[1]) <= 180 &&
+    Number.isFinite(place.radiusKm) && place.radiusKm >= 0.001 && place.radiusKm <= 10;
+}
+async function privatePlacesRequest(token, path = '', body) {
+  const options = { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` },
+    credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' };
+  if (body) {
+    options.method = 'PUT';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  try { return await fetch(PRIVATE_PLACES_API + path, options); }
+  catch { throw new Error('GitHubに接続できませんでした。通信状況を確認してください。'); }
+}
+function privatePlacesError(response) {
+  const hint = {
+    401: 'トークンが無効か期限切れです。',
+    403: 'トークンの権限（Contents: Read and write）を確認してください。',
+    404: '保存先が見つかりません。トークンの対象リポジトリを確認してください。',
+  };
+  return new Error(hint[response.status] || `GitHubで処理できませんでした（HTTP ${response.status}）。`);
+}
+async function verifyPrivatePlacesRepo(token) {
+  const response = await privatePlacesRequest(token);
+  if (!response.ok) throw privatePlacesError(response);
+  const repo = await response.json();
+  if (repo.full_name?.toLowerCase() !== PRIVATE_PLACES_REPO || repo.private !== true) {
+    throw new Error('保存先が指定の非公開リポジトリであることを確認できません。');
+  }
+}
+async function readPersonalPlaces(token) {
+  const response = await privatePlacesRequest(token, PRIVATE_PLACES_FILE);
+  if (response.status === 404) return { places: [], sha: null };
+  if (!response.ok) throw privatePlacesError(response);
+  const file = await response.json();
+  try {
+    if (file.type !== 'file' || file.encoding !== 'base64' || !file.sha) throw new Error();
+    const bytes = Uint8Array.from(atob(file.content), char => char.charCodeAt(0));
+    const data = JSON.parse(new TextDecoder().decode(bytes));
+    if (data.version !== 1 || !Array.isArray(data.places) || !data.places.every(validPersonalPlace) ||
+        new Set(data.places.map(place => place.id)).size !== data.places.length) throw new Error();
+    return { places: data.places, sha: file.sha };
+  } catch {
+    throw new Error('GitHubにある場所の設定を読み取れませんでした。');
+  }
+}
+async function savePersonalPlace(token, draft) {
+  await verifyPrivatePlacesRepo(token);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { places, sha } = await readPersonalPlaces(token);
+    const saved = places.find(place => place.name === draft.name && place.ll.every((value, i) => value === draft.ll[i]));
+    const place = saved ? { ...draft, id: saved.id } : draft;
+    const next = saved ? places.map(item => item.id === saved.id ? place : item) : [...places, place];
+    if (saved?.radiusKm === draft.radiusKm) return { places, id: saved.id };
+    const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, places: next }, null, 2));
+    const content = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+    const body = { message: 'Update private place settings', content };
+    if (sha) body.sha = sha;
+    const response = await privatePlacesRequest(token, PRIVATE_PLACES_FILE, body);
+    if (response.ok) return { places: next, id: place.id };
+    if (response.status !== 409 && response.status !== 422) throw privatePlacesError(response);
+    const latest = await readPersonalPlaces(token);
+    if (latest.sha === sha && response.status === 422) throw privatePlacesError(response);
+  }
+  throw new Error('別の端末で同時に変更されました。もう一度保存してください。');
+}
+{
+  let token = '';
+  let busy = false;
+  const status = $('privateStatus');
+  const connect = $('privateConnect'), editor = $('privatePlaceForm');
+  function updatePrivateControls() {
+    connect.hidden = !!token;
+    $('privateActions').hidden = editor.hidden = !token;
+    for (const id of ['privateConnectBtn', 'privateReload', 'privateDisconnect', 'privateSaveBtn']) $(id).disabled = busy;
+  }
+  async function runSync(pending, task) {
+    if (busy) return;
+    busy = true;
+    status.textContent = pending;
+    updatePrivateControls();
+    try { status.textContent = await task(); }
+    catch (error) { status.textContent = error.message; }
+    finally { busy = false; updatePrivateControls(); }
+  }
+  async function loadPlaces(key) {
+    await verifyPrivatePlacesRepo(key);
+    const { places } = await readPersonalPlaces(key);
+    personalVisitPlaces = places;
+    refreshVisitPlaces();
+    return `個人の場所を ${places.length} 件読み込みました。`;
+  }
+  connect.addEventListener('submit', event => {
+    event.preventDefault();
+    const key = $('privateToken').value.trim();
+    $('privateToken').value = '';
+    if (!/^github_pat_[A-Za-z0-9_]+$/.test(key)) {
+      status.textContent = 'GitHubのFine-grainedトークンを入力してください。';
+      return;
+    }
+    runSync('GitHubに接続中…', async () => {
+      const message = await loadPlaces(key);
+      token = key;
+      return message;
+    });
+  });
+  $('privateReload').addEventListener('click', () => runSync('GitHubから読み込み中…', () => loadPlaces(token)));
+  $('privateDisconnect').addEventListener('click', () => {
+    token = '';
+    personalVisitPlaces = [];
+    editor.reset();
+    refreshVisitPlaces();
+    updatePrivateControls();
+    status.textContent = 'GitHubとの接続を解除しました。';
+  });
+  editor.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!token) return;
+    const position = $('privatePlaceLL').value.trim();
+    const ll = /^[+-]?\d{1,3}(?:\.\d+)?\s*,\s*[+-]?\d{1,3}(?:\.\d+)?$/.test(position)
+      ? position.split(',').map(Number) : null;
+    const draft = { id: crypto.randomUUID(), name: $('privatePlaceName').value.trim(),
+      ll: ll?.map(value => Number(value.toFixed(6))), radiusKm: $('privatePlaceRadius').valueAsNumber / 1000 };
+    if (!validPersonalPlace(draft)) {
+      status.textContent = '場所の名前、緯度・経度、半径（1〜10000 m）を確認してください。';
+      return;
+    }
+    runSync('場所をGitHubに保存中…', async () => {
+      const result = await savePersonalPlace(token, draft);
+      personalVisitPlaces = result.places;
+      refreshVisitPlaces();
+      $('visitPlace').value = 'personal:' + result.id;
+      renderVisitDays();
+      editor.reset();
+      return `「${draft.name}」をGitHubに保存しました。`;
+    });
+  });
+  document.addEventListener('click', event => {
+    const pin = event.target.closest('[data-private-place]');
+    if (!pin || busy) return;
+    const place = S.places.find(item => item.key === pin.dataset.privatePlace);
+    $('privatePlaceName').value = place ? (S.names[place.key] || place.v.name || '').slice(0, 60) : '';
+    $('privatePlaceLL').value = pin.dataset.ll;
+    $('privatePlaceRadius').value = 100;
+    map.closePopup();
+    $('visitDays').open = $('privatePlaces').open = true;
+    $(token ? 'privatePlaceName' : 'privateToken').focus();
+  });
+}
 
 /* ================= Excel出力（ExcelJS・ブラウザ内で生成） ================= */
 const xlDate = t => new Date(t.ms + (t.off != null ? t.off : -new Date(t.ms).getTimezoneOffset()) * 60000); // 現地の壁時計時刻をUTCとして持つ
